@@ -131,15 +131,6 @@ RUN --mount=type=cache,target=/root/.npm,sharing=locked \
 # Let the installer pipelines below fail when curl fails.
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# The official Codex installer keeps releases under $CODEX_HOME. Install them
-# into /opt/codex instead of the persistent ~/.codex volume, so each image
-# brings its own Codex, and link the command into /usr/local/bin.
-RUN curl -fsSL https://chatgpt.com/codex/install.sh \
-        | CODEX_HOME=/opt/codex CODEX_INSTALL_DIR=/usr/local/bin CODEX_NON_INTERACTIVE=1 \
-            sh -s -- --release "${CODEX_VERSION}" \
-    && rm -rf /opt/codex/tmp \
-    && chmod -R a+rX,go-w /opt/codex
-
 ENV HOME=/home/user \
     PATH=/home/user/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     CLAUDE_CONFIG_DIR=/home/user/.claude \
@@ -179,12 +170,14 @@ RUN install -d -m 0700 -o user -g user \
         '    StrictHostKeyChecking yes' \
         > /etc/ssh/ssh_config.d/99-github.conf
 
-# The official Claude Code installer installs into the user's home:
-# ~/.local/bin/claude and ~/.local/share/claude. Those paths stay in the image,
-# outside the persistent ~/.claude volume, so each image brings its own Claude
-# Code. Empty ~/.claude afterwards so build-time state and IDs do not seed the
-# volume or get shared between stacks.
+# Keep both CLIs user-writable and outside the persistent config volumes.
 USER user
+RUN curl -fsSL https://chatgpt.com/codex/install.sh \
+        | CODEX_HOME="$HOME/.local/share/codex" CODEX_INSTALL_DIR="$HOME/.local/bin" \
+            CODEX_NON_INTERACTIVE=1 sh -s -- --release "${CODEX_VERSION}" \
+    && rm -rf "$HOME/.local/share/codex/tmp"
+
+# Clear build-time Claude state and IDs before the volume is seeded.
 RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}" \
     && find /home/user/.claude -mindepth 1 -delete \
     && printf 'codex=%s\nclaude=%s\n' \

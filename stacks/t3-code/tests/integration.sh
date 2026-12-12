@@ -112,6 +112,8 @@ docker run --rm \
         nodejs --version
         t3 --version
         opencode --version
+        test "$(command -v codex)" = /home/user/.local/bin/codex
+        test -w /home/user/.local/bin/codex
         codex --version
         test "$(command -v claude)" = /home/user/.local/bin/claude
         claude --version
