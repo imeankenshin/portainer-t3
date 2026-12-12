@@ -7,6 +7,7 @@ owns a separate Docker daemon, network, workspace, and application state.
 ```text
 SSH tunnel -> host loopback -> t3-code container
                                ├─ T3 Code (user)
+                               ├─ sshd (optional, port 22)
                                └─ dockerd (root, /var/run/docker.sock)
                                     |
                                     project containers
@@ -23,7 +24,7 @@ certificates, or shared certificate volumes are needed.
   development tools. T3 Code runs as `user` (UID/GID 1000), who can use `sudo`
   without a password.
 - `entrypoint.sh`: repairs home ownership, starts and stops the built-in
-  `dockerd`, and runs T3 Code as `user`.
+  `dockerd` and optional `sshd`, and runs T3 Code as `user`.
 - `compose.yml`: parameterized single-service stack deployed once per account.
 - `work.env.example` and `personal.env.example`: non-secret Portainer stack
   variables.
@@ -215,6 +216,62 @@ the sign-in prompt, separately in each stack. `CLAUDE_CONFIG_DIR` points to
 `.claude.json` are stored in that stack's `claude_data` volume; do not copy
 this volume between accounts.
 
+## VS Code and Zed over SSH
+
+Use T3 Connect or add the stack as a **remote environment** in T3 Code
+Desktop. Opening the web UI at a tunneled localhost URL makes T3 treat it
+as local, so the remote editor actions are unavailable there.
+
+**Trust boundary.** Every authorized key grants the same access as a T3
+terminal, including passwordless sudo inside a privileged container. Treat
+this as root access to the Portainer-managed Docker host. Keep the private
+key on the Mac. Only the Umbrel loopback address publishes SSH. The Mac
+uses the existing Umbrel SSH login as a jump host. The editors share the
+stack's CPU and memory limits with T3 Code, Docker and project containers.
+
+1. Merge the image digest update containing SSH support before redeploying.
+   Check for a stale `T3_CODE_IMAGE` override. Install VS Code with Remote - SSH
+   or Zed on the Mac and confirm that `ssh umbrel@umbrel` works.
+2. From the repository root on the Mac run `./scripts/configure-editor-ssh`.
+   The script creates or reuses `~/.ssh/t3-editor-ed25519`, adds one Include
+   to the top of `~/.ssh/config` and manages `~/.ssh/config.d/t3-editors.conf`.
+   Initial connection failures are expected before deployment.
+3. In Portainer set the following variables only on the stacks you want to
+   enable. Paste the printed public key as a single line. For multiple Macs,
+   keep one complete public key per line in the same value. Redeploy each
+   selected stack, keeping its named volumes.
+
+   | Variable | Work | Personal |
+   | --- | --- | --- |
+   | `SSHD_ENABLED` | `1` | `1` |
+   | `SSH_HOST_PORT` | `2223` | `2224` |
+   | `SSH_AUTHORIZED_KEYS` | work-authorized public keys | personal-authorized public keys |
+
+4. In each container's Portainer console run
+   `ssh-keygen -lf /var/lib/t3-ssh/ssh_host_ed25519_key.pub`. Compare the
+   fingerprint with the first prompt from `ssh business.local` or
+   `ssh personal.local` on the Mac before accepting it. Check `hostname`
+   and exit. Rerun the setup script to test both connections without prompts.
+5. In the remote T3 thread open a file in VS Code or a folder in Zed. Check
+   the absolute path under `/workspace` and the hostname in the editor
+   terminal. The first connection may install a remote server. Later
+   recreations reuse each stack's own editor and host key volumes.
+
+T3 detects a listener on the container's non-loopback port 22 and uses
+`user@<first hostname label>.local` from `T3_ENVIRONMENT_NAME`. The SSH
+configuration resolves those names through the jump host without relying
+on mDNS. For custom setups, set `PORTAINER_SSH_TARGET`, `BUSINESS_SSH_HOST`,
+`PERSONAL_SSH_HOST`, `BUSINESS_SSH_PORT` and/or `PERSONAL_SSH_PORT` when
+running the script. Match the names T3 advertises and the ports in Portainer.
+Use the same overrides on subsequent runs.
+
+To revoke access, remove the key from `SSH_AUTHORIZED_KEYS` and redeploy.
+The outbound GitHub keys in `ssh_data` do not authorize incoming sessions.
+Set `SSHD_ENABLED=0` to disable SSH (the default). With an empty key list
+the service logs a warning and skips sshd. Disabled stacks can omit
+`SSH_HOST_PORT`. Docker then reserves an ephemeral loopback port with no
+SSH listener inside the container.
+
 ## Connecting
 
 T3 Code is only published on the Umbrel host loopback interface. Example SSH
@@ -350,7 +407,8 @@ Each stack creates independent named volumes for:
 - Claude Code settings and authentication
 - user, Git, GitHub CLI, and Docker CLI configuration
 - npm download cache
-- SSH keys
+- outbound SSH keys and separate inbound SSH host keys
+- VS Code and Zed remote servers (`~/.vscode-server` and `~/.zed_server`)
 - workspace files
 - Docker Engine data (`/var/lib/docker`)
 

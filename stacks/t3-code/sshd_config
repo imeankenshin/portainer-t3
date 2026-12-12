@@ -1,0 +1,12 @@
+Port 22
+HostKey /var/lib/t3-ssh/ssh_host_ed25519_key
+AuthorizedKeysFile /run/sshd/authorized_keys
+AllowUsers user
+PermitRootLogin no
+UsePAM yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+AllowAgentForwarding no
+AllowTcpForwarding yes
+Subsystem sftp internal-sftp

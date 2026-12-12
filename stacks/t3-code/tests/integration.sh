@@ -4,6 +4,8 @@ set -euo pipefail
 IMAGE_REF="${1:?usage: integration.sh IMAGE_REF}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 bash "$SCRIPT_DIR/home-permissions.sh" "$IMAGE_REF"
+bash "$SCRIPT_DIR/ssh.sh" "$IMAGE_REF"
+bash "$SCRIPT_DIR/editor-stacks.sh" "$IMAGE_REF"
 bash "$SCRIPT_DIR/compose-sudo.sh" "$IMAGE_REF"
 bash "$SCRIPT_DIR/t3-runtime.sh" "$IMAGE_REF"
 RUN_ID="${GITHUB_RUN_ID:-$$}"

@@ -51,12 +51,16 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         less \
         lsof \
         openssh-client \
+        openssh-server \
         procps \
         python3 \
         ripgrep \
         sudo \
         tini \
-        tzdata
+        tzdata \
+    && rm -f /etc/ssh/ssh_host_*
+
+COPY sshd_config /etc/ssh/sshd_config
 
 # Replace the base image's default UID 1000 account with the development user.
 RUN userdel --remove ubuntu \
@@ -189,6 +193,10 @@ RUN curl -fsSL https://claude.ai/install.sh | bash -s -- "${CLAUDE_CODE_VERSION}
         | sudo tee -a /usr/local/share/t3-code/versions \
     && rm -rf /tmp/codex-version /tmp/claude-version
 USER root
+
+# PAM loads these image defaults for SSH commands and login shells. Keep the
+# allowlist explicit so unrelated container variables never enter sessions.
+RUN printenv | grep -E '^(PATH|CLAUDE_CONFIG_DIR|XDG_CONFIG_HOME|XDG_STATE_HOME|DOCKER_CONFIG|GIT_CONFIG_GLOBAL|T3CODE_HOME)=' > /etc/environment
 
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/t3-code-entrypoint
 

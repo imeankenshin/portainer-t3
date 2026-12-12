@@ -106,7 +106,8 @@ opencode mcp list
 GitHub Actions image pipeline, integration test, and migration procedure for
 the work and personal remote development environments. See
 [`stacks/t3-code/README.md`](stacks/t3-code/README.md) before publishing or
-deploying the image.
+deploying the image. For one-click remote editing, see
+[VS Code and Zed over SSH](stacks/t3-code/README.md#vs-code-and-zed-over-ssh).
 
 ## Umbrel 管理画面の HTTPS
 
