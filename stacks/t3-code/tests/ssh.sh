@@ -78,6 +78,7 @@ test "$DOCKER_CONFIG" = "$XDG_CONFIG_HOME/docker"
 test "$GIT_CONFIG_GLOBAL" = "$XDG_CONFIG_HOME/git/config"
 test "$(git config --global user.name)" = "SSH Test"
 test "$(git config --global user.email)" = ssh@example.invalid
+test "$(command -v codex)" = "$HOME/.local/bin/codex"
 test "$(command -v claude)" = "$HOME/.local/bin/claude"
 docker --version
 gh --version

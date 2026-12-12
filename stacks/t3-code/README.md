@@ -44,12 +44,11 @@ T3 Code downloaded itself are kept.
 Codex CLI and Claude Code are installed with their official install scripts
 (`https://chatgpt.com/codex/install.sh` and `https://claude.ai/install.sh`).
 Each workflow run resolves the latest release of both to an exact version and
-passes it to the installer. Codex is installed into `/opt/codex` and linked as
-`/usr/local/bin/codex`, so the `codex_data` volume holds only settings and
-authentication. Claude Code is installed as `user` into
-`/home/user/.local/bin` and `/home/user/.local/share/claude`, which are part of
-the image rather than a volume. A container recreated from a new image
-therefore always runs that image's versions.
+passes it to the installer. Both run as `user` and install their commands in
+`~/.local/bin`, with releases under `~/.local/share/codex` and
+`~/.local/share/claude`. You can update them without sudo. Recreating the
+container restores the image's versions and preserves settings and credentials
+in the separate `~/.codex` and `~/.claude` volumes.
 
 Docker CLI and Docker Engine are fixed to `29.9.3`; both are copied from the
 pinned official `docker:29.9.3-dind` image. npm is fixed within its bundled
