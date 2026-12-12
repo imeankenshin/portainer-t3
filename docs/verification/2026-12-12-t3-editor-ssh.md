@@ -31,20 +31,77 @@ T3 Code と Docker Engine を起動した。SSH 無効でホストポートを�
 異なっていた。このテストで保存したのは確認用ファイルで、実際のエディター
 サーバーの再利用は次の実機確認に含める。
 
-## Umbrel での実機確認（未実施）
+## 実機での事前確認
 
-検証時に Umbrel がオフラインで、SSH と Portainer がタイムアウトした。
-稼働中のスタックの変更、Mac 本来の SSH 設定への書き込み、T3 Code からの
-エディター起動は未実施。以下は復旧後に記録する項目。
+12:14 JST に Umbrel への SSH と Portainer への接続を確認した。両スタックは
+healthy で、更新前のイメージの digest は
+`sha256:f5f7a8d9e16343dfecf519077834c4f96f572818e762c714a6a22654406febf1`。
+両方とも main の `1f2a659` を参照し、イメージの上書きと受信用公開鍵の設定はなかった。
+各 9 個の既存ボリュームを確認した。更新前の HTTP 応答は両方 200 で、
+環境情報はそれぞれ business と personal、サーバー版は両方 0.1.13 だった。
+更新前の環境 ID とボリュームの対応をローカルに控え、更新後の値と照合した。
 
-1. [導入手順](../../stacks/t3-code/README.md#vs-code-and-zed-over-ssh)に従い、
-   検証日時、配布イメージの digest、両スタックの T3 Code バージョンを記録する。
-2. T3 Connect または Desktop の各リモート環境で、実在するファイルとフォルダーを
-   選び、開いた先のターミナルの `hostname` と絶対パスを T3 側と照合する。
-3. 再作成前後でホスト鍵の指紋と、両エディターのサーバーのバージョンおよび
-   インストール済みファイルの保持を確認する。再接続時の再ダウンロード有無も記録する。
+Mac で専用鍵を生成し、既存の SSH 設定が Include 行以外変わっていないことを
+確認した。実際の `ssh -G` でも両ホストが所定のポートと別々の HostKeyAlias に
+解決された。更新前は踏み台から両ポートへの接続が拒否された。
+Mac にインストール済みのクライアントは T3 Code Beta 0.1.15、VS Code 1.148.0、Remote - SSH 0.128.0、Zed 1.32.0。
 
-| 環境 | VS Code でファイル | Zed でフォルダー | 再作成後の再接続 |
-| --- | --- | --- | --- |
-| business | 未実施 | 未実施 | 未実施 |
-| personal | 未実施 | 未実施 | 未実施 |
+macOS が `vscode://` を Visual Studio Code、`zed://` を Zed に渡すことを
+既定ハンドラーで確認した。Portainer 2.45.5 への更新後、両スタックから
+`update.code.visualstudio.com` と `zed.dev` に HTTPS で到達できた（各 HTTP 200）。
+
+## 配布用イメージ
+
+[配布ワークフロー](https://github.com/imeankenshin/portainer-t3/actions/runs/48924344081)
+がビルド、統合テスト、スキャン、公開に成功した。Umbrel に取得した amd64
+イメージの revision は `df250efb0e2bbee917cdef5cafeb1bd74ded7199`、
+digest は `sha256:c22ca1a10073d8bb629af39499e2120407fb294f01d8c7f33915f970f8d283c8`。
+
+## Umbrel への反映と実機検証
+
+12:36〜12:46 JST に [配布用 PR #21](https://github.com/imeankenshin/portainer-t3/pull/21)
+のマージ後の main（`384341a`）を Portainer から個人用、仕事用の順に反映した。
+[導入手順](../../stacks/t3-code/README.md#vs-code-and-zed-over-ssh)に従って、
+既存の環境変数 9 件を残し、各スタックに SSH の有効フラグ、ポート、
+Mac 専用鍵の公開鍵を追加した。ホスト公開鍵を Portainer 経由と
+Umbrel のループバック経由で照合し、Mac の別々の HostKeyAlias に登録した。
+
+| 確認項目 | business | personal |
+| --- | --- | --- |
+| SSH の公開先 | 127.0.0.1:2223 | 127.0.0.1:2224 |
+| T3 Code の版、状態 | 0.1.15、healthy | 0.1.15、healthy |
+| 環境 ID、既存ボリューム | 一致、9 個保持 | 一致、9 個保持 |
+| SSH からの hostname、アカウント | business、user | personal、user |
+| SSH からの Docker Engine | 29.9.3 | 29.9.3 |
+| VS Code Remote - SSH で README.md | 確認済み | 確認済み |
+| Zed の SSH リンクで親フォルダー | 確認済み | 確認済み |
+| 再作成後の両エディターの再接続 | 成功 | 成功 |
+
+両環境で T3 Connect が有効かつ失効していないことと、Mac 用スクリプトの
+再実行で両方に接続できることを確認した。別々の既存プロジェクトを選び、
+各 README の SHA-256 を更新前と照合した。個人用では更新前に別途 Git の
+fast-forward があったため、履歴を確認してその変更を維持した。
+
+### エディターの接続と再作成
+
+- Mac で `zed://ssh/user@<環境名>.local/workspace/<プロジェクト>` を開いた。
+  VS Code は URL の起動だけでは接続を確認できず、Remote - SSH と
+  `code --file-uri` でリモートの README を開いた。コンテナ内の各サーバーが
+  監視する inode を対象ファイル・ディレクトリと照合して、接続先とパスを確認した。
+- 個人用では初回に VS Code の配布先の名前解決が一度失敗した。
+  Mac が取得した CLI アーカイブの実行ファイルを仕事用と SHA-256 で照合し、
+  転送を手動で完了した。サーバー本体のダウンロードはその後成功した。
+- 同じ公開鍵のコメントだけを環境別に変更して順に再デプロイした。両方で
+  コンテナ ID が変わり、全 12 ボリュームの名前・マウント先、ホスト鍵の指紋、
+  環境 ID、Git のリビジョン、README のハッシュが再作成前と一致した。
+- 停止中の自動再接続は一度失敗した。起動後に VS Code は検証用の別のローカル
+  プロファイルから開き直し、Zed は SSH リンクから再接続した。再び両環境の
+  対象 inode の監視を確認した。VS Code は既存インストールを検出した。
+  VS Code CLI とサーバーの Node、Zed Server の SHA-256、inode、サイズ、
+  更新日時は再接続後もすべて一致し、実行ファイルの再取得は観測しなかった。
+
+### T3 Code の画面からの操作
+
+未確認。T3 Connect または Desktop のリモート環境 business と personal で
+それぞれファイルの「Open in VS Code」とフォルダーの「Open in Zed」を選び、
+エディター側のホストと絶対パスが T3 Code の表示に一致するか確認する。
