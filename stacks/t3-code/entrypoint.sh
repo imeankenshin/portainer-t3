@@ -63,12 +63,13 @@ select_iptables() {
     log "using $(iptables --version)"
 }
 
-stop_dockerd() {
+stop_daemon() {
+    local name="$1" pid="$2"
     local status=0
-    if [ -n "${dockerd_pid:-}" ] && kill -0 "$dockerd_pid" 2>/dev/null; then
-        kill -TERM "$dockerd_pid" 2>/dev/null || :
-        wait_for_exit "$dockerd_pid" || status=$?
-        log "dockerd stopped with status $status"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || :
+        wait_for_exit "$pid" || status=$?
+        log "$name stopped with status $status"
     fi
 }
 
@@ -91,7 +92,7 @@ start_dockerd() {
     until curl --fail --silent --output /dev/null \
         --unix-socket "$DOCKER_SOCKET" http://localhost/_ping; do
         if [ -n "$stop_signal" ]; then
-            stop_dockerd
+            stop_daemon dockerd "$dockerd_pid"
             exit 143
         fi
         if ! kill -0 "$dockerd_pid" 2>/dev/null; then
@@ -102,7 +103,7 @@ start_dockerd() {
         fi
         if [ "$SECONDS" -ge "$deadline" ]; then
             log "dockerd did not become ready within ${DOCKERD_START_TIMEOUT:-60}s"
-            stop_dockerd
+            stop_daemon dockerd "$dockerd_pid"
             exit 1
         fi
         sleep 1
@@ -110,7 +111,32 @@ start_dockerd() {
     log "dockerd is ready on $DOCKER_SOCKET"
 }
 
-# shellcheck disable=SC2317 # Invoked by the traps in run_with_dockerd.
+start_sshd() {
+    local key=/var/lib/t3-ssh/ssh_host_ed25519_key
+    install -d -m 0700 /var/lib/t3-ssh
+    install -d -m 0755 /run/sshd
+    if [ ! -f "$key" ]; then
+        ssh-keygen -q -t ed25519 -N '' -f "$key"
+    fi
+    # sshd reads this file with the login user's privileges.
+    install -m 0644 /dev/null /run/sshd/authorized_keys
+    printf '%s\n' "$SSH_AUTHORIZED_KEYS" > /run/sshd/authorized_keys
+    /usr/sbin/sshd -D -e &
+    sshd_pid=$!
+    # T3 discovers the editor target when it starts.
+    local deadline=$((SECONDS + 10))
+    until ss -H -ltn 'sport = :22' | grep -q .; do
+        if ! kill -0 "$sshd_pid" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+            log "sshd failed to start"
+            stop_daemon sshd "$sshd_pid"
+            stop_daemon dockerd "$dockerd_pid"
+            exit 1
+        fi
+        sleep 0.1
+    done
+}
+
+# shellcheck disable=SC2317 # Invoked by the traps in run_supervised.
 forward_signal() {
     stop_signal="$1"
     if [ -n "$app_pid" ]; then
@@ -118,11 +144,10 @@ forward_signal() {
     fi
 }
 
-# Run dockerd and the command side by side. On a stop signal, stop the command
-# first, then stop dockerd so that it can shut down its containers cleanly.
-# If dockerd exits on its own, stop the command so the restart policy can
-# recreate both.
-run_with_dockerd() {
+# Stop the app before its services. Losing either daemon requires a restart.
+run_supervised() {
+    local -a children=()
+    local sshd_pid=
     stop_signal=
     app_pid=
     dockerd_pid=
@@ -130,7 +155,19 @@ run_with_dockerd() {
     trap 'forward_signal INT' INT
     trap 'forward_signal HUP' HUP
 
-    start_dockerd
+    if [ "${DOCKERD_ENABLED:-0}" = 1 ]; then
+        start_dockerd
+        children+=("$dockerd_pid")
+    fi
+    if [ "${SSHD_ENABLED:-0}" = 1 ]; then
+        start_sshd
+        children+=("$sshd_pid")
+    fi
+    if [ -n "$stop_signal" ]; then
+        stop_daemon sshd "$sshd_pid"
+        stop_daemon dockerd "$dockerd_pid"
+        exit 143
+    fi
 
     # A background command reads /dev/null unless stdin is redirected
     # explicitly; keep the container's stdin for interactive commands.
@@ -141,19 +178,21 @@ run_with_dockerd() {
     while :; do
         exited_pid=
         status=0
-        wait -n -p exited_pid "$app_pid" "$dockerd_pid" || status=$?
+        wait -n -p exited_pid "$app_pid" "${children[@]}" || status=$?
         [ -n "${exited_pid:-}" ] && break
     done
 
-    if [ "$exited_pid" = "$app_pid" ]; then
-        stop_dockerd
-        exit "$status"
+    if [ "$exited_pid" != "$app_pid" ]; then
+        local service=dockerd
+        [ "$exited_pid" != "$sshd_pid" ] || service=sshd
+        log "$service exited unexpectedly with status $status; stopping $1"
+        kill -TERM "$app_pid" 2>/dev/null || :
+        wait_for_exit "$app_pid" || :
+        status=1
     fi
-
-    log "dockerd exited unexpectedly with status $status; stopping $1"
-    kill -TERM "$app_pid" 2>/dev/null || :
-    wait_for_exit "$app_pid" || :
-    exit 1
+    stop_daemon sshd "$sshd_pid"
+    stop_daemon dockerd "$dockerd_pid"
+    exit "$status"
 }
 
 if [ "$(id -u)" -eq 0 ]; then
@@ -194,8 +233,12 @@ if [ "$(id -u)" -eq 0 ]; then
         gosu user git config --global user.email "$GIT_USER_EMAIL"
     fi
 
-    if [ "${DOCKERD_ENABLED:-0}" = 1 ]; then
-        run_with_dockerd "$@"
+    if [ "${SSHD_ENABLED:-0}" = 1 ] && [[ ! ${SSH_AUTHORIZED_KEYS:-} =~ [^[:space:]] ]]; then
+        log "SSH_AUTHORIZED_KEYS is empty; sshd is not started"
+        SSHD_ENABLED=0
+    fi
+    if [ "${DOCKERD_ENABLED:-0}" = 1 ] || [ "${SSHD_ENABLED:-0}" = 1 ]; then
+        run_supervised "$@"
     fi
 
     exec gosu user "$@"

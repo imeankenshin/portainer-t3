@@ -7,6 +7,7 @@ on:
       - stacks/t3-code/compose.yml
       - stacks/t3-code/Dockerfile
       - stacks/t3-code/entrypoint.sh
+      - stacks/t3-code/sshd_config
       - stacks/t3-code/tests/**
   push:
     branches:
@@ -15,6 +16,7 @@ on:
       - .github/workflows/t3-code-image.yml
       - stacks/t3-code/Dockerfile
       - stacks/t3-code/entrypoint.sh
+      - stacks/t3-code/sshd_config
       - stacks/t3-code/tests/**
   schedule:
     - cron: "17 18 * * *"
@@ -63,7 +65,7 @@ jobs:
           claude_code_version="$(curl -fsSL --retry 5 --retry-all-errors https://downloads.claude.ai/claude-code-releases/latest)"
           [[ "$codex_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "Unexpected Codex version: $codex_version" >&2; exit 1; }
           [[ "$claude_code_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || { echo "Unexpected Claude Code version: $claude_code_version" >&2; exit 1; }
-          source_revision="$(git log -1 --format=%H -- stacks/t3-code/Dockerfile stacks/t3-code/entrypoint.sh)"
+          source_revision="$(git log -1 --format=%H -- stacks/t3-code/Dockerfile stacks/t3-code/entrypoint.sh stacks/t3-code/sshd_config)"
           echo "t3=${t3_version}" >> "$GITHUB_OUTPUT"
           echo "opencode=${opencode_version}" >> "$GITHUB_OUTPUT"
           echo "codex=${codex_version}" >> "$GITHUB_OUTPUT"

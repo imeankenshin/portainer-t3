@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+for cmd in ssh ssh-keygen mktemp grep; do
+  command -v "$cmd" >/dev/null || { echo "Required command not found: $cmd" >&2; exit 1; }
+done
+
+jump=${PORTAINER_SSH_TARGET:-umbrel@umbrel}
+business=${BUSINESS_SSH_HOST:-business.local}
+personal=${PERSONAL_SSH_HOST:-personal.local}
+business_port=${BUSINESS_SSH_PORT:-2223}
+personal_port=${PERSONAL_SSH_PORT:-2224}
+dir="$HOME/.ssh"
+config="$dir/config"
+managed="$dir/config.d/t3-editors.conf"
+key="$dir/t3-editor-ed25519"
+include="Include \"$managed\""
+
+for host in "$business" "$personal"; do
+  [[ "$host" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || { echo "Invalid host: $host" >&2; exit 1; }
+done
+for port in "$business_port" "$personal_port"; do
+  [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -le 65535 ]] || { echo "Invalid port: $port" >&2; exit 1; }
+done
+[[ "$jump" =~ ^[a-zA-Z0-9_@.:-]+$ ]] || { echo "Invalid PORTAINER_SSH_TARGET" >&2; exit 1; }
+shopt -s nocasematch
+if [[ "$business_port" == "$personal_port" || "$business" == "$personal" ]]; then
+  echo "The stacks need distinct host names and ports." >&2
+  exit 1
+fi
+shopt -u nocasematch
+
+mkdir -p "$dir/config.d"
+if [[ ! -f "$key" ]]; then
+  ssh-keygen -q -t ed25519 -N '' -C t3-editor -f "$key"
+fi
+public=$(ssh-keygen -y -P '' -f "$key")
+
+host_block() {
+  cat <<BLOCK
+Host $1
+    HostName 127.0.0.1
+    Port $2
+    User user
+    ProxyJump $jump
+    IdentityFile "$key"
+    IdentitiesOnly yes
+    HostKeyAlias t3-$3
+BLOCK
+}
+
+tmp=$(mktemp -d "$dir/.t3-setup.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+{
+  host_block "$business" "$business_port" business
+  host_block "$personal" "$personal_port" personal
+  # Restore global scope for directives following the Include.
+  echo 'Host *'
+} > "$tmp/hosts"
+mv "$tmp/hosts" "$managed"
+if [[ ! -e "$config" ]] || ! grep -Fxq "$include" "$config"; then
+  printf '%s\n' "$include" > "$tmp/config"
+  if [[ -e "$config" ]]; then cat "$config" >> "$tmp/config"; fi
+  if [[ -L "$config" ]]; then
+    cat "$tmp/config" > "$config"
+  else
+    mv "$tmp/config" "$config"
+  fi
+fi
+
+cat <<GUIDE
+Set these Portainer variables on each target stack and redeploy:
+SSHD_ENABLED=1
+SSH_HOST_PORT=$business_port (business) or $personal_port (personal)
+Append this public key to SSH_AUTHORIZED_KEYS on its own line:
+$public
+GUIDE
+
+if [[ ${SKIP_SSH_TESTS:-0} != 1 ]]; then
+  for host in "$business" "$personal"; do
+    if result=$(env SSH_ASKPASS_REQUIRE=force SSH_ASKPASS=/usr/bin/false ssh -F "$config" -o BatchMode=yes -o ConnectTimeout=8 -n "$host" true 2>&1); then
+      echo "$host: connected"
+    else
+      printf '%s: connection failed: %s\n' "$host" "$result" >&2
+      echo "Check Portainer settings and verify host keys interactively with ssh $host." >&2
+    fi
+  done
+fi

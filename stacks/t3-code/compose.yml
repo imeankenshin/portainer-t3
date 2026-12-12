@@ -13,6 +13,8 @@ services:
       T3CODE_HOST: 0.0.0.0
       T3CODE_PORT: "3773"
       T3CODE_LOG_LEVEL: "${T3CODE_LOG_LEVEL:-Info}"
+      SSHD_ENABLED: "${SSHD_ENABLED:-0}"
+      SSH_AUTHORIZED_KEYS: "${SSH_AUTHORIZED_KEYS:-}"
       DOCKERD_ENABLED: "1"
       DOCKERD_ARGS: >-
         --storage-driver=overlay2
@@ -27,6 +29,8 @@ services:
       - "${DNS_PRIMARY:-1.1.1.1}"
       - "${DNS_SECONDARY:-8.8.8.8}"
     ports:
+      # Let Docker allocate a loopback port when older stacks omit SSH_HOST_PORT.
+      - "127.0.0.1:${SSH_HOST_PORT:-0}:22"
       - "127.0.0.1:${T3_HOST_PORT:?Set T3_HOST_PORT}:3773"
       - "127.0.0.1:${PREVIEW_HOST_START:?Set PREVIEW_HOST_START}-${PREVIEW_HOST_END:?Set PREVIEW_HOST_END}:30000-30049"
     volumes:
@@ -36,6 +40,9 @@ services:
       - claude_data:/home/user/.claude
       - user_config:/home/user/.config
       - npm_cache:/home/user/.npm
+      - ssh_host_keys:/var/lib/t3-ssh
+      - vscode_server:/home/user/.vscode-server
+      - zed_server:/home/user/.zed_server
       - ssh_data:/home/user/.ssh
       - workspace:/workspace
       - docker_data:/var/lib/docker
@@ -78,4 +85,7 @@ volumes:
   user_config:
   npm_cache:
   ssh_data:
+  ssh_host_keys:
+  vscode_server:
+  zed_server:
   workspace:
