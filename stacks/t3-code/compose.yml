@@ -1,7 +1,7 @@
 services:
   t3-code:
     hostname: "${T3_ENVIRONMENT_NAME:?Set T3_ENVIRONMENT_NAME, for example business or personal}"
-    image: "${T3_CODE_IMAGE:-ghcr.io/imeankenshin/t3-code@sha256:70b29daf3261c28c75717374f130285d6b1b039c03b9f36a1b4f110b6a8d125f}"
+    image: "${T3_CODE_IMAGE:-ghcr.io/imeankenshin/t3-code@sha256:d2c740945863d7e0f8d4d08e5fe1450f0354bb7627c2240afe6e09587f3f3d03}"
     # dockerd runs inside this container and needs the privileges of DinD.
     privileged: true
     restart: unless-stopped
